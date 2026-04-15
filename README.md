@@ -1,4 +1,4 @@
-# @metronome-core
+# metronome-core
 
 Precise Web Audio API metronome with lookahead scheduling. Framework-agnostic core with Vue 3 composable wrapper.
 
@@ -23,7 +23,7 @@ Try the metronome live: [randomchords.vercel.app](https://randomchords.vercel.ap
 ## Installation
 
 ```bash
-npm install @jnicolasgomez/metronome-core
+npm install metronome-core
 ```
 
 ## Usage
@@ -31,7 +31,7 @@ npm install @jnicolasgomez/metronome-core
 ### Vanilla TypeScript / JavaScript
 
 ```typescript
-import { MetronomeCore } from '@nicogomez/metronome-core'
+import { MetronomeCore } from 'metronome-core'
 
 const metronome = new MetronomeCore({
   bpm: 120,
@@ -75,7 +75,7 @@ metronome.dispose()
 ```vue
 <script setup lang="ts">
 import { watch } from 'vue'
-import { useMetronome } from '@nicogomez/metronome-core/vue'
+import { useMetronome } from 'metronome-core/vue'
 
 const {
   isPlaying,
