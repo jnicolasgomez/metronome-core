@@ -12,20 +12,25 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  test:
+    name: Test & Build (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['20', '22', '24']
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '20'
+          node-version: ${{ matrix.node-version }}
           cache: 'npm'
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install dependencies (ignore lifecycle scripts)
+        run: npm ci --ignore-scripts
 
       - name: Typecheck
         run: npm run typecheck
@@ -38,3 +43,18 @@ jobs:
 
       - name: Verify package exports and types
         run: npm run verify:pack
+
+  verify:
+    name: verify
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check matrix result
+        if: needs.test.result != 'success'
+        run: |
+          echo "::error::One or more Node.js matrix jobs failed (result: ${{ needs.test.result }})"
+          exit 1
+      - name: All matrix checks passed
+        if: needs.test.result == 'success'
+        run: echo "All Node.js matrix jobs succeeded."
