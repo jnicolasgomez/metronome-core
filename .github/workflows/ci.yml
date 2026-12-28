@@ -8,6 +8,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -28,7 +31,10 @@ jobs:
         run: npm run typecheck
 
       - name: Run tests
-        run: npx vitest run
+        run: npm run test:run
 
       - name: Build
         run: npm run build
+
+      - name: Verify package exports and types
+        run: npm run verify:pack
