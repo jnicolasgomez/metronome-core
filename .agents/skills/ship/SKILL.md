@@ -18,7 +18,7 @@ Use this procedure to bump the version and tag a release safely when `main` is p
 ## 2. Verify locally before releasing
 
 ```bash
-npm run typecheck && npx vitest run && npm run build
+npm run typecheck && npm run test:run && npm run build && npm run verify:pack
 ```
 
 Stop and fix any failure before continuing.
