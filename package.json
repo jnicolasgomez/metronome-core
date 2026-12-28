@@ -68,7 +68,7 @@
     }
   },
   "devDependencies": {
-    "@types/node": "^20.10.0",
+    "@types/node": "^25.9.13",
     "@vitest/ui": "^4.1.12",
     "happy-dom": "^21.0.4",
     "tsup": "^9.0.0",
