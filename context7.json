@@ -1,0 +1,19 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "metronome-core",
+  "description": "Precise Web Audio API metronome with lookahead scheduling. Framework-agnostic TypeScript/JavaScript core with an optional Vue 3 composable wrapper.",
+  "excludeFolders": [
+    "dist",
+    "node_modules",
+    ".github",
+    ".agents",
+    "scripts"
+  ],
+  "rules": [
+    "Import MetronomeCore and core types from 'metronome-core'; import the Vue 3 composable useMetronome from 'metronome-core/vue'.",
+    "Call start(), toggle(), or handle() inside a user gesture handler (click, pointerdown, keydown) to satisfy browser Web Audio API autoplay policies.",
+    "Remember that pulse is 1-indexed (1..meter while playing, 0 when stopped), whereas toggleAccent(beatIndex) and setAccent(beatIndex, value) use a 0-indexed beatIndex (0..meter - 1).",
+    "Always call metronome.dispose() when unmounting in React, Svelte, or Vanilla JS to clear timers and close the AudioContext (useMetronome calls dispose() automatically in Vue onUnmounted).",
+    "Use setMeter(meter, customAccents) instead of assigning metronome.meter = meter when preserving or supplying custom accent patterns."
+  ]
+}

@@ -1,6 +1,6 @@
 # metronome-core
 
-Precise Web Audio API metronome with lookahead scheduling. Framework-agnostic core with Vue 3 composable wrapper.
+Precise Web Audio API metronome with lookahead scheduling. Framework-agnostic TypeScript/JavaScript core (React, Next.js, Svelte, Vanilla JS) with a Vue 3 / Nuxt 3 composable wrapper.
 
 ![NPM Downloads](https://img.shields.io/npm/dw/metronome-core) ![NPM Last Update](https://img.shields.io/npm/last-update/metronome-core)
 
@@ -10,10 +10,11 @@ Precise Web Audio API metronome with lookahead scheduling. Framework-agnostic co
 ## Features
 
 - **Rock-solid timing** using Web Audio API lookahead scheduler
-- **Framework-agnostic core** - use with any framework or vanilla JS/TS
-- **Vue 3 composable** - reactive wrapper with full TypeScript support
+- **Framework-agnostic core** - zero runtime dependencies; use with React, Svelte, or vanilla JS/TS
+- **Vue 3 / Nuxt 3 composable** - optional `metronome-core/vue` subpath with full TypeScript support
+- **SSR-safe instantiation** - `AudioContext` is created lazily on `start()`
 - **Configurable accents** - accent any beat in any time signature
-- **BPM range** - 30 to 300 BPM
+- **BPM range** - 30 to 300 BPM (configurable via `minBpm` / `maxBpm`)
 - **Pause/resume** - seamless timing preservation
 
 ## Demo
@@ -39,17 +40,17 @@ const metronome = new MetronomeCore({
   accents: [true, false, false, false], // Accent first beat
 })
 
-// Listen for beats
-metronome.onTick((pulse, isAccented, time) => {
-  console.log(`Beat ${pulse} (${isAccented ? 'accented' : 'normal'})`)
+// Listen for beats (returns an unsubscribe function)
+const offTick = metronome.onTick((pulse, isAccented, time) => {
+  console.log(`Beat ${pulse} (${isAccented ? 'accented' : 'normal'}) @ ${time.toFixed(3)}s`)
 })
 
-// Listen for state changes
-metronome.onStateChange((state) => {
+// Listen for state changes (returns an unsubscribe function)
+const offState = metronome.onStateChange((state) => {
   console.log('State:', state)
 })
 
-// Control playback
+// Control playback (call start/toggle inside a user gesture such as a button click)
 await metronome.start()
 metronome.stop()
 await metronome.toggle()
@@ -63,14 +64,58 @@ metronome.decreaseBpm(5)
 metronome.setMeter(3) // 3/4 time
 metronome.setMeter(6, [true, false, false, true, false, false]) // 6/8 with custom accents
 
-// Toggle individual accents
-metronome.toggleAccent(2) // Toggle third beat accent (0-indexed)
+// Toggle individual accents (0-indexed)
+metronome.toggleAccent(2) // Toggle third beat accent
 
-// Cleanup
+// Cleanup timers, listeners, and AudioContext
+offTick()
+offState()
 metronome.dispose()
 ```
 
-### Vue 3 Composable
+### React / Next.js
+
+```tsx
+'use client'
+import { useEffect, useRef, useState } from 'react'
+import { MetronomeCore, type MetronomeConfig, type MetronomeState } from 'metronome-core'
+
+export function useMetronome(config?: MetronomeConfig) {
+  const coreRef = useRef<MetronomeCore | null>(null)
+  if (!coreRef.current) {
+    coreRef.current = new MetronomeCore(config)
+  }
+
+  const [state, setState] = useState<MetronomeState>(() => coreRef.current!.state)
+
+  useEffect(() => {
+    if (!coreRef.current) {
+      coreRef.current = new MetronomeCore(config)
+    }
+    const core = coreRef.current
+    const unsubscribe = core.onStateChange(setState)
+    return () => {
+      unsubscribe()
+      core.dispose()
+      coreRef.current = null
+    }
+  }, [])
+
+  return {
+    ...state,
+    toggle: () => coreRef.current?.toggle(),
+    setBpm: (bpm: number) => {
+      if (coreRef.current) coreRef.current.bpm = bpm
+    },
+    increaseBpm: (amount = 1) => coreRef.current?.increaseBpm(amount),
+    decreaseBpm: (amount = 1) => coreRef.current?.decreaseBpm(amount),
+    setMeter: (meter: number, accents?: boolean[]) => coreRef.current?.setMeter(meter, accents),
+    toggleAccent: (index: number) => coreRef.current?.toggleAccent(index),
+  }
+}
+```
+
+### Vue 3 / Nuxt 3 Composable
 
 ```vue
 <script setup lang="ts">
@@ -141,7 +186,7 @@ watch(pulse, (newPulse) => {
 |--------|------|---------|-------------|
 | `bpm` | `number` | `90` | Initial beats per minute |
 | `meter` | `number` | `4` | Beats per measure |
-| `accents` | `boolean[]` | `[true, ...]` | Accent pattern (first beat accented by default) |
+| `accents` | `boolean[]` | `[true, ...]` | Accent pattern (0-indexed; first beat accented by default) |
 | `lookahead` | `number` | `25` | Lookahead time in ms |
 | `scheduleAheadTime` | `number` | `0.1` | Schedule ahead time in seconds |
 | `minBpm` | `number` | `30` | Minimum BPM allowed |
@@ -154,41 +199,59 @@ watch(pulse, (newPulse) => {
 | Property | Type | Description |
 |----------|------|-------------|
 | `isPlaying` | `boolean` | Whether metronome is playing |
-| `pulse` | `number` | Current beat (1-based, 0 when stopped) |
-| `meter` | `number` | Current meter |
-| `bpm` | `number` | Current BPM (settable) |
-| `accents` | `boolean[]` | Current accent pattern |
+| `pulse` | `number` | Current beat (**1-based** `1..meter`, `0` when stopped) |
+| `meter` | `number` | Current meter (assigning resets accents; use `setMeter()` for custom accents) |
+| `bpm` | `number` | Current BPM (settable, clamped between `minBpm` and `maxBpm`) |
+| `accents` | `boolean[]` | Current accent pattern (**0-based**) |
 | `state` | `MetronomeState` | Full state snapshot |
 
 #### Methods
 
 | Method | Description |
 |--------|-------------|
-| `start()` | Start the metronome |
-| `stop()` | Stop the metronome |
-| `toggle()` | Toggle play/pause |
-| `handle(bpm?)` | Toggle with optional BPM update |
-| `increaseBpm(amount?)` | Increase BPM (default: 1) |
-| `decreaseBpm(amount?)` | Decrease BPM (default: 1) |
-| `setMeter(meter, accents?)` | Set meter with optional accents |
-| `toggleAccent(index)` | Toggle accent at beat index (0-based) |
-| `setAccent(index, value)` | Set accent value at beat index |
-| `onStateChange(callback)` | Register state change listener |
-| `onTick(callback)` | Register tick listener |
-| `dispose()` | Clean up resources |
+| `start()` | Initialize/resume `AudioContext` and start playback (`Promise<void>`) |
+| `stop()` | Stop playback and reset `pulse` to `0` |
+| `toggle()` | Toggle play/pause (`Promise<void>`) |
+| `handle(bpm?)` | Toggle with optional BPM update (`Promise<void>`) |
+| `increaseBpm(amount?)` | Increase BPM (default: `1`) |
+| `decreaseBpm(amount?)` | Decrease BPM (default: `1`) |
+| `setMeter(meter, accents?)` | Set meter with optional 0-indexed accents array |
+| `toggleAccent(index)` | Toggle accent at beat index (**0-based**) |
+| `setAccent(index, value)` | Set accent value at beat index (**0-based**) |
+| `onStateChange(callback)` | Register state change listener; returns unsubscribe function |
+| `onTick(callback)` | Register tick listener `(pulse, isAccented, time)`; returns unsubscribe function |
+| `dispose()` | Stop timers, remove listeners, and close `AudioContext` |
 
 ### useMetronome (Vue Composable)
 
-Returns reactive refs that auto-sync with the core:
+Imported from `metronome-core/vue`. Returns reactive refs synchronized with `MetronomeCore` and automatically calls `dispose()` in `onUnmounted`:
 
-- `isPlaying` - readonly ref
-- `pulse` - readonly ref
-- `meter` - readonly ref
-- `bpm` - writable ref (supports v-model)
-- `accents` - writable ref
-- `state` - readonly ref (full state snapshot)
+- `isPlaying` - readonly ref (`boolean`)
+- `pulse` - readonly ref (`number`, 1-based while playing, `0` when stopped)
+- `meter` - readonly ref (`number`)
+- `bpm` - writable ref (`number`, supports `v-model`)
+- `accents` - ref (`boolean[]`, update via `toggleAccent`, `setAccent`, or `setMeter`)
+- `state` - readonly ref (`MetronomeState`, full state snapshot)
 
-Plus all methods from MetronomeCore.
+Plus all methods from `MetronomeCore` and `getCore()`.
+
+## Important Notes & SSR / Autoplay Gotchas
+
+- **Browser Autoplay Policy**: Browsers suspend `AudioContext` until a user interacts with the page. Always call `start()`, `toggle()`, or `handle()` inside a user gesture handler (`click`, `keydown`, `pointerdown`) rather than automatically on mount.
+- **SSR Compatibility (Next.js, Nuxt 3, SvelteKit)**: `new MetronomeCore()` and `useMetronome()` do not reference `window` or `AudioContext` until playback starts, so they are safe to instantiate during server-side rendering.
+- **1-based `pulse` vs 0-based `accents`**: `pulse` counts `1..meter` (`0` when stopped), while `accents`, `toggleAccent(index)`, and `setAccent(index, value)` use 0-based indices (`0..meter - 1`). When rendering beat buttons from `accents`, compare `pulse === index + 1`.
+- **Resource Cleanup**: Always call `metronome.dispose()` when tearing down components in React, Svelte, or Vanilla JS (`useMetronome` handles this automatically on Vue component unmount).
+
+## AI Coding Agents & LLM Docs
+
+`metronome-core` ships machine-readable documentation and an installable agent skill:
+
+- **`llms.txt`**: Bundled in the npm package (`node_modules/metronome-core/llms.txt`) and at the repository root for compact LLM context loading.
+- **Agent Skill**: Install the `metronome-core` skill for Claude Code, Cursor, Antigravity, and skills-compatible agents:
+  ```bash
+  npx skills add jnicolasgomez/metronome-core
+  ```
+- **Context7 MCP**: Configured via `context7.json` with framework rules and versioned API snippets.
 
 ## How It Works
 

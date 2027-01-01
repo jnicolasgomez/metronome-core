@@ -1,0 +1,126 @@
+# metronome-core
+
+> Precise Web Audio API metronome with lookahead scheduling. Framework-agnostic TypeScript/JavaScript core (React, Vanilla, Svelte) with an optional Vue 3 / Nuxt 3 composable wrapper.
+
+- **Package**: `metronome-core` (`npm install metronome-core`)
+- **Repository**: https://github.com/jnicolasgomez/metronome-core
+- **NPM**: https://www.npmjs.com/package/metronome-core
+- **Runtime**: Browser Web Audio API (SSR-safe instantiation; `AudioContext` is created lazily when `start()` is called)
+- **Peer Dependencies**: `vue >= 3.0.0` (optional; only required when importing `metronome-core/vue`)
+
+## Entrypoints
+
+- `metronome-core`: Framework-agnostic core class and TypeScript types (`MetronomeCore`, `MetronomeConfig`, `MetronomeState`, `TickCallback`, `StateChangeCallback`)
+- `metronome-core/vue`: Vue 3 / Nuxt 3 reactive composable (`useMetronome`, `UseMetronomeReturn`, plus re-exported core types)
+
+## Public API Summary
+
+### `MetronomeConfig` (all fields optional)
+
+```ts
+interface MetronomeConfig {
+  bpm?: number               // default: 90 (clamped between minBpm and maxBpm)
+  meter?: number             // default: 4 (beats per measure, >= 1)
+  accents?: boolean[]        // default: [true, false, ...] (0-indexed, beat 0 accented)
+  lookahead?: number         // default: 25 (scheduler setTimeout interval in ms)
+  scheduleAheadTime?: number // default: 0.1 (Web Audio schedule window in seconds)
+  minBpm?: number            // default: 30
+  maxBpm?: number            // default: 300
+  accentFrequency?: number   // default: 1200 (Hz)
+  normalFrequency?: number   // default: 800 (Hz)
+}
+```
+
+### `MetronomeCore` (`import { MetronomeCore } from 'metronome-core'`)
+
+- **Getters**: `isPlaying: boolean`, `pulse: number` (`1..meter` while playing, `0` when stopped), `meter: number`, `bpm: number`, `accents: boolean[]`, `state: MetronomeState`
+- **Setters**:
+  - `metronome.bpm = 120` (clamped to `[minBpm, maxBpm]`)
+  - `metronome.meter = 3` (resets accents to `[true, false, false]`; use `setMeter(meter, accents)` to preserve custom accents)
+  - `metronome.accents = [true, false, true, false]`
+- **Playback**:
+  - `await metronome.start(): Promise<void>`
+  - `metronome.stop(): void`
+  - `await metronome.toggle(): Promise<void>`
+  - `await metronome.handle(newBpm?: number): Promise<void>`
+- **Tempo & Meter**:
+  - `metronome.increaseBpm(amount = 1): void`
+  - `metronome.decreaseBpm(amount = 1): void`
+  - `metronome.setMeter(meter: number, accents?: boolean[]): void`
+  - `metronome.toggleAccent(beatIndex: number): void` (**0-indexed**)
+  - `metronome.setAccent(beatIndex: number, value: boolean): void` (**0-indexed**)
+- **Events & Cleanup**:
+  - `const offState = metronome.onStateChange((state: MetronomeState) => void)`
+  - `const offTick = metronome.onTick((pulse: number, isAccented: boolean, audioTime: number) => void)`
+  - `metronome.dispose(): void` (stops timers, clears callbacks, closes `AudioContext`)
+
+### `useMetronome` (`import { useMetronome } from 'metronome-core/vue'`)
+
+Returns reactive Vue 3 refs (`isPlaying`, `pulse`, `meter`, `state` as readonly refs; `bpm` as two-way writable `Ref<number>` supporting `v-model`; `accents` as `Ref<boolean[]>`) plus all `MetronomeCore` control methods and `getCore()`. Automatically calls `dispose()` in Vue `onUnmounted`.
+
+## Idiomatic Patterns
+
+### React / Next.js Hook
+
+```tsx
+import { useEffect, useRef, useState } from 'react'
+import { MetronomeCore, type MetronomeConfig, type MetronomeState } from 'metronome-core'
+
+export function useReactMetronome(initialConfig?: MetronomeConfig) {
+  const coreRef = useRef<MetronomeCore | null>(null)
+  if (!coreRef.current) {
+    coreRef.current = new MetronomeCore(initialConfig)
+  }
+
+  const [state, setState] = useState<MetronomeState>(() => coreRef.current!.state)
+
+  useEffect(() => {
+    if (!coreRef.current) {
+      coreRef.current = new MetronomeCore(initialConfig)
+    }
+    const core = coreRef.current
+    const unsubscribe = core.onStateChange(setState)
+    return () => {
+      unsubscribe()
+      core.dispose()
+      coreRef.current = null
+    }
+  }, [])
+
+  return {
+    ...state,
+    toggle: () => coreRef.current?.toggle(),
+    setBpm: (bpm: number) => {
+      if (coreRef.current) coreRef.current.bpm = bpm
+    },
+    setMeter: (meter: number, accents?: boolean[]) => coreRef.current?.setMeter(meter, accents),
+    toggleAccent: (index: number) => coreRef.current?.toggleAccent(index),
+  }
+}
+```
+
+### Vue 3 / Nuxt 3
+
+```vue
+<script setup lang="ts">
+import { useMetronome } from 'metronome-core/vue'
+
+const { isPlaying, pulse, bpm, meter, accents, toggle, setMeter, toggleAccent } = useMetronome({
+  bpm: 120,
+  meter: 4,
+})
+</script>
+```
+
+## Critical Rules & Gotchas
+
+1. **1-based `pulse` vs 0-based `accents`**: `pulse` is `1..meter` while playing (`0` when stopped), whereas `toggleAccent(index)`, `setAccent(index, value)`, and `accents[index]` are **0-indexed** (`0..meter - 1`). To highlight the active beat in UI when mapping `accents.map((_, i) => ...)`, compare `pulse === i + 1`.
+2. **Browser Autoplay Policy**: Never call `start()` or `toggle()` automatically on page load or inside an effect without user interaction. Always invoke them from a user gesture (`click`, `keydown`, `pointerdown`) so `AudioContext.resume()` succeeds.
+3. **SSR Safety (Next.js / Nuxt / SvelteKit)**: Instantiating `new MetronomeCore()` or calling `useMetronome()` during server rendering is safe because `window.AudioContext` is only accessed lazily inside `start()`.
+4. **Cleanup**: Always call `metronome.dispose()` on component unmount in React, Svelte, or Vanilla JS so background `setTimeout` loops and `AudioContext` instances do not leak.
+5. **Updating Vue Accents**: In `useMetronome()`, mutate accents via `toggleAccent()`, `setAccent()`, or `setMeter()` rather than mutating `accents.value` directly so changes propagate to the core scheduler.
+
+## Documentation
+
+- [README](./README.md): Full usage guide, framework recipes, and API tables
+- [Agent Skill](./skills/metronome-core/SKILL.md): Installable AI agent skill (`npx skills add jnicolasgomez/metronome-core`)
