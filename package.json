@@ -1,25 +1,40 @@
 {
   "name": "metronome-core",
   "version": "1.0.5",
-  "description": "Precise Web Audio API metronome with lookahead scheduling. Framework-agnostic core with Vue 3 composable wrapper.",
+  "description": "Precise Web Audio API metronome with lookahead scheduling. Framework-agnostic TypeScript/JavaScript core (React, Vanilla, Svelte) with Vue 3 composable wrapper.",
   "keywords": [
     "metronome",
     "web-audio",
+    "web-audio-api",
     "audio",
+    "audio-scheduler",
+    "lookahead-scheduler",
     "timing",
     "scheduler",
     "bpm",
     "tempo",
+    "click-track",
+    "time-signature",
+    "rhythm",
+    "beat",
     "music",
+    "music-theory",
+    "typescript",
+    "react",
     "vue",
     "vue3",
-    "composable"
+    "composable",
+    "nuxt"
   ],
+  "homepage": "https://github.com/jnicolasgomez/metronome-core#readme",
+  "bugs": {
+    "url": "https://github.com/jnicolasgomez/metronome-core/issues"
+  },
   "author": "Nicolas Gomez",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/jnicolasgomez/metronome-core"
+    "url": "git+https://github.com/jnicolasgomez/metronome-core.git"
   },
   "type": "module",
   "main": "./dist/index.cjs",
@@ -50,6 +65,8 @@
   "sideEffects": false,
   "files": [
     "dist",
+    "skills",
+    "llms.txt",
     "README.md",
     "LICENSE"
   ],

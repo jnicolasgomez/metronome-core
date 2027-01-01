@@ -7,17 +7,36 @@ import type {
 
 /**
  * Core metronome logic using Web Audio API for precise timing.
- * Framework-agnostic - no Vue or React dependencies.
+ * Framework-agnostic - works with Vanilla JS/TS, React, Vue, Svelte, etc.
  *
  * Uses a lookahead scheduler pattern for rock-solid timing:
- * - setTimeout handles the scheduling loop (can drift, that's OK)
+ * - `setTimeout` handles the scheduling loop (can drift, that's OK)
  * - Web Audio API handles actual playback (microsecond precision)
+ *
+ * @remarks
+ * - **SSR-safe instantiation**: `new MetronomeCore()` does not access `window` or `AudioContext`
+ *   until {@link start}, {@link toggle}, or {@link handle} is called.
+ * - **Browser autoplay policy**: Call {@link start} / {@link toggle} from a user gesture
+ *   (`click`, `keydown`, `pointerdown`) so the browser allows `AudioContext.resume()`.
+ * - **Indexing**: {@link pulse} is **1-indexed** (`1..meter`, or `0` when stopped), while
+ *   {@link toggleAccent} and {@link setAccent} take a **0-indexed** `beatIndex` (`0..meter - 1`).
+ * - **Cleanup**: Always call {@link dispose} on component unmount to stop timers and close the `AudioContext`.
  *
  * @example
  * ```ts
+ * import { MetronomeCore } from 'metronome-core'
+ *
  * const metronome = new MetronomeCore({ bpm: 120, meter: 4 })
- * metronome.onTick((pulse, isAccented) => console.log(`Beat ${pulse}`))
- * metronome.start()
+ * const offTick = metronome.onTick((pulse, isAccented, time) => {
+ *   console.log(`Beat ${pulse} (${isAccented ? 'accent' : 'normal'}) @ ${time.toFixed(3)}s`)
+ * })
+ *
+ * // Trigger inside a user interaction handler:
+ * await metronome.start()
+ *
+ * // Clean up when done:
+ * offTick()
+ * metronome.dispose()
  * ```
  */
 export class MetronomeCore {
@@ -51,6 +70,12 @@ export class MetronomeCore {
   private stateChangeCallbacks: StateChangeCallback[] = []
   private tickCallbacks: TickCallback[] = []
 
+  /**
+   * Create a new `MetronomeCore` instance.
+   * Safe to call in SSR environments (`AudioContext` is created lazily on {@link start}).
+   *
+   * @param config - Optional initial configuration ({@link MetronomeConfig})
+   */
   constructor(config: MetronomeConfig = {}) {
     this._bpm = config.bpm ?? 90
     this._meter = config.meter ?? 4
@@ -67,26 +92,35 @@ export class MetronomeCore {
   // Public API - State Getters
   // ─────────────────────────────────────────────────────────────
 
+  /** Whether the metronome is currently playing. */
   get isPlaying(): boolean {
     return this._isPlaying
   }
 
+  /**
+   * Current beat within the measure.
+   * **1-indexed** (`1` through `meter`) while playing, or `0` when stopped.
+   */
   get pulse(): number {
     return this._pulse
   }
 
+  /** Current meter (number of beats per measure). Setting this resets accents to default (`[true, false, ...]`); use {@link setMeter} to provide custom accents. */
   get meter(): number {
     return this._meter
   }
 
+  /** Current tempo in beats per minute. Assigning a new value clamps it to `[minBpm, maxBpm]`. */
   get bpm(): number {
     return this._bpm
   }
 
+  /** Shallow copy of the 0-indexed accents array (`true` = accented beat). */
   get accents(): boolean[] {
     return [...this._accents]
   }
 
+  /** Full immutable snapshot of the current {@link MetronomeState}. */
   get state(): MetronomeState {
     return {
       isPlaying: this._isPlaying,
@@ -120,21 +154,29 @@ export class MetronomeCore {
   }
 
   /**
-   * Increase BPM by a given amount
+   * Increase BPM by a given amount (clamped to `maxBpm`).
+   *
+   * @param amount - BPM delta to add (default: `1`)
    */
   increaseBpm(amount = 1): void {
     this.bpm = this._bpm + amount
   }
 
   /**
-   * Decrease BPM by a given amount
+   * Decrease BPM by a given amount (clamped to `minBpm`).
+   *
+   * @param amount - BPM delta to subtract (default: `1`)
    */
   decreaseBpm(amount = 1): void {
     this.bpm = this._bpm - amount
   }
 
   /**
-   * Set the meter and optionally provide custom accents
+   * Set the meter (beats per measure) and optionally provide a custom accents array.
+   * Values `< 1` are ignored.
+   *
+   * @param meter - Beats per measure (`>= 1`)
+   * @param accents - Optional 0-indexed boolean array of length `meter`. Defaults to accenting only beat 0.
    */
   setMeter(meter: number, accents?: boolean[]): void {
     if (meter < 1) return
@@ -144,7 +186,10 @@ export class MetronomeCore {
   }
 
   /**
-   * Toggle accent on a specific beat (0-indexed)
+   * Toggle accent on a specific beat (**0-indexed**: `0` is beat 1).
+   * Out-of-range indices are safely ignored.
+   *
+   * @param beatIndex - 0-based beat index (`0` to `meter - 1`)
    */
   toggleAccent(beatIndex: number): void {
     if (beatIndex >= 0 && beatIndex < this._accents.length) {
@@ -154,7 +199,11 @@ export class MetronomeCore {
   }
 
   /**
-   * Set accent on a specific beat (0-indexed)
+   * Set accent state on a specific beat (**0-indexed**: `0` is beat 1).
+   * Out-of-range indices are safely ignored.
+   *
+   * @param beatIndex - 0-based beat index (`0` to `meter - 1`)
+   * @param value - `true` for accented, `false` for normal
    */
   setAccent(beatIndex: number, value: boolean): void {
     if (beatIndex >= 0 && beatIndex < this._accents.length) {
@@ -168,7 +217,8 @@ export class MetronomeCore {
   // ─────────────────────────────────────────────────────────────
 
   /**
-   * Start the metronome
+   * Initialize/resume the browser `AudioContext` and start playback.
+   * No-op if already playing. Call from a user gesture handler to satisfy browser autoplay policies.
    */
   async start(): Promise<void> {
     if (this._isPlaying) return
@@ -184,7 +234,8 @@ export class MetronomeCore {
   }
 
   /**
-   * Stop the metronome
+   * Stop playback, reset `pulse` to `0`, and preserve timing offset for seamless resume.
+   * No-op if already stopped.
    */
   stop(): void {
     if (!this._isPlaying) return
@@ -209,7 +260,8 @@ export class MetronomeCore {
   }
 
   /**
-   * Toggle play/pause
+   * Toggle between playing and stopped states.
+   * Call from a user gesture handler when starting playback.
    */
   async toggle(): Promise<void> {
     if (this._isPlaying) {
@@ -220,7 +272,9 @@ export class MetronomeCore {
   }
 
   /**
-   * Convenience method that handles audio context resume and toggle
+   * Optionally update BPM (clamped to `[minBpm, maxBpm]`) and toggle play/stop.
+   *
+   * @param newBpm - Optional BPM to apply before toggling
    */
   async handle(newBpm?: number): Promise<void> {
     if (newBpm !== undefined) {
@@ -234,7 +288,10 @@ export class MetronomeCore {
   // ─────────────────────────────────────────────────────────────
 
   /**
-   * Register a callback for state changes
+   * Register a listener for any state change (play/stop, tick, BPM, meter, or accents).
+   *
+   * @param callback - Listener receiving the latest {@link MetronomeState}
+   * @returns Unsubscribe function to remove this listener
    */
   onStateChange(callback: StateChangeCallback): () => void {
     this.stateChangeCallbacks.push(callback)
@@ -245,7 +302,10 @@ export class MetronomeCore {
   }
 
   /**
-   * Register a callback for tick events
+   * Register a listener invoked on each scheduled beat.
+   *
+   * @param callback - Listener receiving `(pulse, isAccented, audioContextTime)`
+   * @returns Unsubscribe function to remove this listener
    */
   onTick(callback: TickCallback): () => void {
     this.tickCallbacks.push(callback)
@@ -256,7 +316,8 @@ export class MetronomeCore {
   }
 
   /**
-   * Dispose of the metronome and clean up resources
+   * Stop playback, clear all registered listeners, and close the underlying `AudioContext`.
+   * Always call this when tearing down a component or view to prevent memory/audio leaks.
    */
   dispose(): void {
     this.stop()

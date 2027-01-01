@@ -3,68 +3,72 @@ import { MetronomeCore } from '../core/MetronomeCore'
 import type { MetronomeConfig, MetronomeState, TickCallback } from '../core/types'
 
 /**
- * Vue composable return type
+ * Return value of the {@link useMetronome} Vue 3 composable.
  */
 export interface UseMetronomeReturn {
-  /** Reactive playing state */
+  /** Readonly reactive playing state (`true` while running) */
   isPlaying: DeepReadonly<Ref<boolean>>
-  /** Reactive pulse/beat (1-based, 0 when stopped) */
+  /** Readonly reactive beat counter (**1-indexed** `1..meter` while playing, `0` when stopped) */
   pulse: DeepReadonly<Ref<number>>
-  /** Reactive meter (beats per measure) */
+  /** Readonly reactive meter (beats per measure). Use `setMeter()` to update. */
   meter: DeepReadonly<Ref<number>>
-  /** Reactive BPM - use setBpm() to modify */
+  /** Writable reactive BPM ref (supports `v-model="bpm"`, `bpm.value = 120`, `increaseBpm()`, and `decreaseBpm()`) */
   bpm: Ref<number>
-  /** Reactive accents array */
+  /** Reactive 0-indexed accents array. Prefer `toggleAccent()`, `setAccent()`, or `setMeter()` so updates sync to the audio engine. */
   accents: Ref<boolean[]>
-  /** Full reactive state snapshot */
+  /** Full readonly reactive snapshot of {@link MetronomeState} */
   state: DeepReadonly<Ref<MetronomeState>>
 
   // Methods
-  /** Start the metronome */
+  /** Start playback (call from a user gesture handler to unlock browser `AudioContext`) */
   start: () => Promise<void>
-  /** Stop the metronome */
+  /** Stop playback and reset `pulse` to `0` */
   stop: () => void
-  /** Toggle play/pause */
+  /** Toggle between play and stop */
   toggle: () => Promise<void>
-  /** Handle with optional BPM update (matches original API) */
+  /** Optionally update BPM and toggle play/stop */
   handle: (newBpm?: number) => Promise<void>
-  /** Increase BPM */
+  /** Increase BPM by `amount` (default: `1`, clamped to `maxBpm`) */
   increaseBpm: (amount?: number) => void
-  /** Decrease BPM */
+  /** Decrease BPM by `amount` (default: `1`, clamped to `minBpm`) */
   decreaseBpm: (amount?: number) => void
-  /** Set meter with optional custom accents */
+  /** Set meter (beats per measure) with optional 0-indexed custom accents array */
   setMeter: (meter: number, accents?: boolean[]) => void
-  /** Toggle accent on specific beat (0-indexed) */
+  /** Toggle accent on a specific beat (**0-indexed**: `0` is beat 1) */
   toggleAccent: (beatIndex: number) => void
-  /** Set accent on specific beat (0-indexed) */
+  /** Set accent state on a specific beat (**0-indexed**: `0` is beat 1) */
   setAccent: (beatIndex: number, value: boolean) => void
-  /** Register tick callback, returns unsubscribe function */
+  /** Register tick listener `(pulse, isAccented, time) => void`; returns an unsubscribe function */
   onTick: (callback: TickCallback) => () => void
-  /** Get the underlying core instance */
+  /** Escape hatch returning the underlying {@link MetronomeCore} instance */
   getCore: () => MetronomeCore
-  /** Dispose and cleanup */
+  /** Stop playback and close `AudioContext` (automatically called in `onUnmounted`) */
   dispose: () => void
 }
 
 /**
- * Vue 3 composable wrapper for MetronomeCore.
+ * Vue 3 composable wrapper for {@link MetronomeCore} (import from `'metronome-core/vue'`).
  *
- * Provides reactive refs that automatically sync with the core metronome state.
- * All state changes from the core are reflected in the Vue refs.
+ * Provides reactive refs synchronized with the core Web Audio scheduler and automatically
+ * disposes the underlying `AudioContext` when the host component unmounts.
+ * Safe to call during SSR setup in Nuxt 3 (`AudioContext` is only created when `start()`/`toggle()` runs on the client).
+ *
+ * @param config - Optional initial configuration ({@link MetronomeConfig})
+ * @returns Reactive state refs and playback/tempo control methods ({@link UseMetronomeReturn})
  *
  * @example
  * ```vue
- * <script setup>
- * import { useMetronome } from '@nicolasgomez/metronome-core/vue'
+ * <script setup lang="ts">
+ * import { watch } from 'vue'
+ * import { useMetronome } from 'metronome-core/vue'
  *
  * const { isPlaying, pulse, bpm, toggle, increaseBpm, decreaseBpm } = useMetronome({
  *   bpm: 120,
  *   meter: 4,
  * })
  *
- * // Watch for beat changes
  * watch(pulse, (newPulse) => {
- *   console.log(`Beat ${newPulse}`)
+ *   if (newPulse > 0) console.log(`Beat ${newPulse}`)
  * })
  * </script>
  *
